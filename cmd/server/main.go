@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go-homework/internal/adapter"
 	"go-homework/internal/adapter/postgres"
+	rediscache "go-homework/internal/adapter/redis"
 	"go-homework/internal/handler/grpcserver"
 	"go-homework/internal/handler/httpserver"
 	"go-homework/internal/migrations"
@@ -22,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/redis/go-redis/v9"
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -55,12 +57,29 @@ func run() error {
 		return fmt.Errorf("DATABASE_URL is not set")
 	}
 
+	cacheURL := os.Getenv("REDIS_ADDR")
+	if cacheURL == "" {
+		return fmt.Errorf("REDIS_ADDR is not set")
+	}
+
 	httpClient := &http.Client{
 		Timeout: 30 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:     cacheURL,
+		Password: "", // no password
+		DB:       0,  // use default DB
+		Protocol: 2,
+	})
+	defer redisClient.Close()
+
+	if err := redisClient.Ping(ctx).Err(); err != nil {
+		return fmt.Errorf("redis: %v", err)
+	}
 
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
@@ -90,10 +109,19 @@ func run() error {
 
 	provider := adapter.NewMovieProvider(httpClient, baseURL, 5*time.Second)
 
+	cache := rediscache.NewRedisCache(redisClient)
+	index := rediscache.NewRedisIndex(redisClient)
+
 	movieSyncService := usecase.NewMovieSyncService(providerDB, provider, syncWorkerCount)
 
 	if err := movieSyncService.Sync(ctx); err != nil {
 		return fmt.Errorf("failed to synchronize: %v", err)
+	}
+
+	movieSearchService := usecase.NewMovieSearchService(providerDB, index, cache)
+
+	if err := movieSearchService.RebuildIndex(ctx); err != nil {
+		return fmt.Errorf("failed to build index: %v", err)
 	}
 
 	movieService := usecase.NewMovieService(providerDB, apiWorkerCount)
@@ -116,11 +144,12 @@ func run() error {
 			fmt.Fprintf(os.Stderr, "gRPC server error: %v", err)
 		}
 	}()
-	httpHandler := httpserver.NewHttpHadler(movieService)
+	httpHandler := httpserver.NewHttpHadler(movieService, movieSearchService)
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /load-movies", httpHandler.HandleLoadMovies)
 	mux.HandleFunc("GET /last-movie", httpHandler.HandleGetLastMovie)
+	mux.HandleFunc("GET /search", httpHandler.HandleSearchMovies)
 	mux.Handle("/swagger/", httpSwagger.Handler(
 		httpSwagger.URL("/swagger/doc.json"),
 	))
