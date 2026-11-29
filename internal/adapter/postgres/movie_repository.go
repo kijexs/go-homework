@@ -106,3 +106,65 @@ func (r *MovieRepository) GetNotExistingIDs(
 
 	return ids, nil
 }
+
+func (r *MovieRepository) GetAll(
+	ctx context.Context,
+) ([]domain.Result, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, year, director
+	FROM movies`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := []domain.Result{}
+
+	for rows.Next() {
+		var res domain.Result
+		if err := rows.Scan(&res.Id,
+			&res.Data.Title,
+			&res.Data.Year,
+			&res.Data.Director); err != nil {
+			return nil, err
+		}
+		results = append(results, res)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return results, nil
+}
+
+func (r *MovieRepository) GetByIDs(
+	ctx context.Context, ids []int,
+) ([]domain.Result, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, year, director
+	FROM movies WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := []domain.Result{}
+
+	for rows.Next() {
+		res := domain.Result{}
+		if err := rows.Scan(&res.Id,
+			&res.Data.Title,
+			&res.Data.Year,
+			&res.Data.Director); err != nil {
+			return nil, err
+		}
+		results = append(results, res)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return results, nil
+}
