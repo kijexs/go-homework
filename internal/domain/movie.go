@@ -25,3 +25,7 @@ type MovieUseCase interface {
 	LoadMovies(ctx context.Context, req MovieRequest) ([]Result, error)
 	GetLastMovie(ctx context.Context) (Result, error)
 }
+
+type MovieSearchUseCase interface {
+	SearchMovies(ctx context.Context, query string) ([]Result, error)
+}
