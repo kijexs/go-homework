@@ -11,10 +11,11 @@ import (
 
 type httpHandler struct {
 	movies domain.MovieUseCase
+	search domain.MovieSearchUseCase
 }
 
-func NewHttpHadler(movies domain.MovieUseCase) *httpHandler {
-	return &httpHandler{movies: movies}
+func NewHttpHadler(movies domain.MovieUseCase, search domain.MovieSearchUseCase) *httpHandler {
+	return &httpHandler{movies: movies, search: search}
 }
 
 type httpMovieResponse struct {
@@ -81,6 +82,7 @@ func (s *httpHandler) HandleLoadMovies(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+
 	movieRequest := domain.MovieRequest{From: from, To: to}
 	res, err := s.movies.LoadMovies(r.Context(), movieRequest)
 	if err != nil {
@@ -122,6 +124,29 @@ func (s *httpHandler) HandleGetLastMovie(w http.ResponseWriter, r *http.Request)
 	}
 
 	movieJSON, err := json.Marshal(toHttpMovieResponse(res))
+	if err != nil {
+		http.Error(w, err.Error(), mapHTTPError(err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(movieJSON)
+}
+
+func (s *httpHandler) HandleSearchMovies(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query().Get("q")
+
+	res, err := s.search.SearchMovies(r.Context(), query)
+	if err != nil {
+		http.Error(w, err.Error(), mapHTTPError(err))
+		return
+	}
+
+	httpMovieRes := make([]httpMovieResponse, 0, len(res))
+	for _, mov := range res {
+		httpMovieRes = append(httpMovieRes, toHttpMovieResponse(mov))
+	}
+
+	movieJSON, err := json.Marshal(httpMovieRes)
 	if err != nil {
 		http.Error(w, err.Error(), mapHTTPError(err))
 		return
