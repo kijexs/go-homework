@@ -6,11 +6,9 @@ Redis -- для обратного индекса и кэширования ре
 
 ## Запуск
 
-Для работы приложения необходимы запущенные
-PostgreSQL и Redis.
+Приложение поддерживает локальный запуск, запуск через Docker Compose и развёртывание в Kubernetes.
 
-Перед запуском необходимо установить переменные окружения.
-
+### Переменные окружения
 
 | Переменная | Описание | Значение по умолчанию |
 |---|---|---|
@@ -19,38 +17,44 @@ PostgreSQL и Redis.
 | MOVIE_BASE_URL | URL стенда с фильмами | https://homeworksite.site |
 | HTTP_ADDR | Адрес HTTP-сервера | :8080 |
 
-### Запуск PostgreSQL
-
-Запустите PostgreSQL:
-
-```bash
-sudo systemctl start postgresql
-```
-
-Создайте базу данных и установите переменную окружения
-`DATABASE_URL` с параметрами подключения к ней.
-
-Формат строки подключения к PostgreSQL:
-
-`postgres://<user>:<password>@<host>:<port>/<database>`
-
-### Запуск Redis
-
-```bash
-docker run -d --name redis \
-  -p 127.0.0.1:6379:6379 \
-  redis:7
-```
-
-Установите переменную окружения:
-
-```bash
-export REDIS_ADDR="localhost:6379"
-```
-
-### Запуск приложения
+### Docker Compose
 
 Из корневого каталога проекта:
+
+```bash
+docker compose up --build
+```
+
+Возможен запуск с другим URL стенда:
+
+```bash
+MOVIE_BASE_URL=https://example.com docker compose up --build 
+```
+
+### Kubernetes
+
+Соберите образ приложения:
+
+```bash
+docker build -t catalog-service:dev .
+```
+
+Сделайте образ доступным в Kubernetes-кластере и разверните приложение:
+
+```bash
+kubectl apply -f k8s/
+kubectl port-forward service/catalog-service 8080:8080
+```
+
+По умолчанию приложение разворачивается в 2 репликах. Для изменения их количества:
+
+```bash
+kubectl scale deployment/catalog-service --replicas=3
+```
+
+### Локальный запуск
+
+При наличии запущенных PostgreSQL и Redis установите необходимые переменные окружения и выполните из корневого каталога проекта:
 
 ```bash
 go mod download
